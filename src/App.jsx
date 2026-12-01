@@ -541,9 +541,9 @@ function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, on
       {!isHistorico && (
         <>
           <button onClick={onAdd} className="fixed bottom-52 right-4 w-16 h-16 bg-green-700 text-white rounded-full shadow-xl flex items-center justify-center z-30 active:scale-95 text-3xl">＋</button>
-          <button onClick={onColar} title="Colar pedido do WhatsApp" className="fixed bottom-52 right-24 w-14 h-14 bg-white border-2 border-green-700 text-green-700 rounded-full shadow-xl flex flex-col items-center justify-center z-30 active:scale-95">
-            <span className="text-xl leading-none">📋</span>
-            <span className="text-xs font-black leading-none mt-0.5">Colar</span>
+          <button onClick={onColar} title="Colar pedido do WhatsApp" className="fixed bottom-[13.5rem] right-24 h-12 px-4 bg-white border-2 border-green-700 text-green-700 rounded-full shadow-xl flex items-center gap-2 z-30 active:scale-95">
+            <span className="text-lg leading-none">📋</span>
+            <span className="text-sm font-black leading-tight text-left">Colar pedido<br />do WhatsApp</span>
           </button>
         </>
       )}
