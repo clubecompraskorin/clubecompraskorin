@@ -15,7 +15,9 @@ const supabaseAdmin = createClient(
 
 const ASAAS_BASE_URL = process.env.ASAAS_BASE_URL || 'https://sandbox.asaas.com/api/v3'
 const VALOR_CONFIGURACAO_GUIADA = 150
-const VALOR_MENSALIDADE_BASE = 49.90
+// Base padrão pra organização nova; cada org tem a sua em organizacoes.mensalidade_base
+// (as antigas ficaram em 49,90).
+const VALOR_MENSALIDADE_BASE = 69.90
 const VALOR_POR_UNIDADE_EXTRA = 9.90
 
 const soDigitos = (s) => (s || '').replace(/\D/g, '')
@@ -79,7 +81,7 @@ async function criarCobranca(req, res) {
 
     const { data: org, error: orgError } = await supabaseAdmin
       .from('organizacoes')
-      .select('id, nome, ativo, responsavel_nome, documento, documento_tipo, asaas_customer_id, asaas_subscription_id, assinatura_status, pago_ate, desconto_mensal')
+      .select('id, nome, ativo, responsavel_nome, documento, documento_tipo, asaas_customer_id, asaas_subscription_id, assinatura_status, pago_ate, desconto_mensal, mensalidade_base')
       .eq('id', membro.org_id).maybeSingle()
     if (orgError || !org) return res.status(404).json({ ok: false, error: 'Organização não encontrada' })
     if (!org.ativo) return res.status(403).json({ ok: false, error: 'Organização inativa' })
@@ -152,7 +154,8 @@ async function criarCobranca(req, res) {
       const extras = Math.max(0, (count || 1) - 1)
       // Desconto mensal combinado por organização (coluna desconto_mensal, padrão 0).
       const desconto = Number(org.desconto_mensal) || 0
-      valor = Number(Math.max(0, VALOR_MENSALIDADE_BASE + extras * VALOR_POR_UNIDADE_EXTRA - desconto).toFixed(2))
+      const base = org.mensalidade_base != null ? Number(org.mensalidade_base) : VALOR_MENSALIDADE_BASE
+      valor = Number(Math.max(0, base + extras * VALOR_POR_UNIDADE_EXTRA - desconto).toFixed(2))
       // Vence no dia em que o acesso atual termina (pago_ate); se já terminou
       // (ou nunca pagou), vence hoje.
       const hoje = hojeBR()
