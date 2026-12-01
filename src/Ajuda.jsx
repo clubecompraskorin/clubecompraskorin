@@ -19,7 +19,7 @@ const FAQ = [
   },
   {
     p: 'Preciso preencher CPF/CNPJ pra usar o sistema?',
-    r: 'Não é obrigatório. É só pra identificação caso o sistema passe a ter cobrança ou integração com outros serviços no futuro. Você completa quando quiser, em Config → Dados.',
+    r: 'Durante os 7 dias grátis, não. Ele só é pedido na hora de assinar a mensalidade. Você preenche quando quiser, em Config → Dados.',
   },
   {
     p: 'Como funciona o link de entrega por PIN?',
