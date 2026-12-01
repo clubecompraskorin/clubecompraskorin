@@ -375,8 +375,8 @@ export default function Home() {
 
         <div className="mt-8 max-w-3xl mx-auto bg-[#1A5C38]/8 border border-[#1A5C38]/15 rounded-2xl px-6 py-4 text-center">
           <p className="text-sm text-[#14241B]/80">
-            <strong>Cadastrou, pagou, já está usando.</strong> O pagamento é feito logo após o cadastro e o acesso é liberado na hora.
-            Cancele quando quiser, sem multa.
+            <strong>Experimente grátis por 7 dias.</strong> Cadastre-se e comece a usar na hora, sem pagar nada agora.
+            Depois do teste, a mensalidade é cobrada todo mês. Cancele quando quiser, sem multa.
           </p>
         </div>
       </section>
