@@ -1973,6 +1973,36 @@ aviso precisa ativar de novo).
 
 ---
 
+## Mês anterior não arquivado continua editável (04/12/2026) — implementado, em produção
+
+Pedido da Camile (Campo Grande / Costa Verde): abriu dezembro antes de terminar as entregas de
+novembro, e os Dedicantes não conseguiam mais entregar/receber pagamento dos pedidos de novembro.
+Melhoria global (todos os clientes):
+
+- **Painel (Pedidos / Entregas):** mês anterior com `status = 'aberto'` (não arquivado) agora
+  permite entregar + registrar pagamento, editar itens, cancelar e (acesso total) voltar pra
+  entrega. Mês **arquivado** continua só leitura. Pedido **novo**, PDV e "Colar do WhatsApp"
+  continuam só no mês corrente. Banner explica em qual mês a pessoa está.
+- **Pedido nunca muda de mês:** `store.toDb` usa o `periodo_id` do próprio pedido quando ele já
+  existe (antes `finalizarEntrega`/`savePedidoForm` gravavam sempre no corrente — isso moveria
+  pedido de novembro pra dezembro). Modais (editar, detalhe, modo entrega) usam a tabela de
+  produtos/preços congelada do mês do pedido.
+- **Link de entrega por PIN (`api/entrega.js` + `EntregaApp`):** lista também os pedidos
+  **pendentes da unidade** de meses não arquivados, numa seção "Ainda pendentes de <MÊS>" com os
+  preços daquele mês. `confirmar` aceita pedido de mês não arquivado (checa org + unidade +
+  `periodos.status = 'aberto'`); mês arquivado devolve 403.
+- **Sem mudança de banco:** RLS já permitia (`periodo_editavel` = status aberto).
+- Relatórios/Resumo/Planilha pra Korin do mês anterior se ajustam sozinhos (calculados dos
+  pedidos). Sobra só passa pro mês seguinte quando o mês é arquivado (regra que já existia).
+- Validação: harness com banco simulado pra `api/entrega.js` (15 cenários: mês atual intacto,
+  arquivado bloqueado, outra unidade/org/PIN bloqueados, preço do mês do pedido, pedido continua no
+  mês) + teste do `salvarPedido` (pedido existente nunca troca de período) + `vite build`.
+  **Sem teste manual na tela** — a Camile vai usar direto (combinado com o Junior).
+- Observação: os grupos da Camile têm pendentes antigos em setembro/outubro não arquivados — eles
+  também aparecem no link de entrega até ela dar baixa ou arquivar esses meses.
+
+---
+
 ## Pendente / próximos passos
 
 1. ✅ **Comparativo do Dashboard — confirmado pelo Junior em teste real, tudo certo.**

@@ -267,22 +267,32 @@ function ModoEntregaPublico({ pedido, produtos, nomeRepresentante, formas, onCan
 
 // ── TELA PRINCIPAL: LISTA DE PEDIDOS DA UNIDADE ──────────────────────────────
 function TelaLista({ dados, nomeRepresentante, onConfirmarEntrega, onSair, pendenteEnvio }) {
+  // { pedido, produtos, periodoNome } — produtos é sempre a tabela do MÊS DO
+  // PEDIDO (pedido de mês anterior usa os preços congelados daquele mês).
   const [pedidoAberto, setPedidoAberto] = useState(null)
   const { org, periodo, unidade, produtos, pedidos } = dados
+  const anteriores = (dados.anteriores || []).filter(a => a.pedidos?.length)
 
   if (pedidoAberto) {
     return (
+      <>
+        {pedidoAberto.periodoNome && (
+          <div className="bg-amber-100 text-amber-800 text-center text-xs font-black uppercase tracking-widest px-4 py-2">
+            Pedido de {pedidoAberto.periodoNome}
+          </div>
+        )}
       <ModoEntregaPublico
-        pedido={pedidoAberto}
-        produtos={produtos}
+        pedido={pedidoAberto.pedido}
+        produtos={pedidoAberto.produtos}
         nomeRepresentante={nomeRepresentante}
         formas={org?.formasPagamento || null}
         onCancelar={() => setPedidoAberto(null)}
         onFinalizar={async (itens, pagamento, troco, obs) => {
-          const ok = await onConfirmarEntrega(pedidoAberto.id, itens, pagamento, troco, obs)
+          const ok = await onConfirmarEntrega(pedidoAberto.pedido.id, itens, pagamento, troco, obs)
           if (ok) setPedidoAberto(null)
         }}
       />
+      </>
     )
   }
 
@@ -299,6 +309,33 @@ function TelaLista({ dados, nomeRepresentante, onConfirmarEntrega, onSair, pende
             sozinha assim que a internet voltar.
           </div>
         )}
+        {anteriores.map(a => (
+          <div key={a.id} className="mb-5">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 mb-2">
+              <div className="text-xs font-black uppercase tracking-widest text-amber-700">⏳ Ainda pendentes de {a.nome} · {a.pedidos.length}</div>
+              <div className="text-xs text-amber-700/80 mt-0.5">Pedidos do mês anterior que ainda não foram entregues. Os preços são os de {a.nome}.</div>
+            </div>
+            {[...a.pedidos].sort((x, y) => x.clienteNome.localeCompare(y.clienteNome)).map(p => (
+              <div key={p.id} className="bg-white rounded-2xl border border-amber-200 shadow-sm mb-3 overflow-hidden">
+                <button className="w-full text-left p-4" onClick={() => setPedidoAberto({ pedido: p, produtos: a.produtos, periodoNome: a.nome })}>
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <div className="text-2xl font-black text-stone-800">{p.clienteNome}</div>
+                      {p.clienteTel && <div className="text-sm text-stone-400 mt-0.5">📱 {p.clienteTel}</div>}
+                    </div>
+                    <div className="text-right">
+                      <div className="text-xl font-black text-green-700">{fmt(calcTotal(p, a.produtos))}</div>
+                      <div className="text-xs text-amber-600 font-bold mt-0.5">{p.itens.length} item(ns) · Toque para entregar →</div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            ))}
+          </div>
+        ))}
+        {anteriores.length > 0 && (pendentes.length > 0 || entregues.length > 0) && (
+          <div className="text-xs font-black uppercase tracking-widest text-stone-500 mb-3 mt-2">📅 {periodo?.nome}</div>
+        )}
         {pedidos.length === 0 && (
           <div className="text-center py-16 text-stone-400 space-y-2">
             <div className="text-5xl">📦</div>
@@ -309,7 +346,7 @@ function TelaLista({ dados, nomeRepresentante, onConfirmarEntrega, onSair, pende
           <div className="text-xs font-black uppercase tracking-widest mb-2 flex items-center gap-1.5 text-amber-600">⏰ Pendentes · {pendentes.length}</div>
           {pendentes.map(p => (
             <div key={p.id} className="bg-white rounded-2xl border border-stone-200 shadow-sm mb-3 overflow-hidden">
-              <button className="w-full text-left p-4" onClick={() => setPedidoAberto(p)}>
+              <button className="w-full text-left p-4" onClick={() => setPedidoAberto({ pedido: p, produtos, periodoNome: null })}>
                 <div className="flex justify-between items-center">
                   <div>
                     <div className="text-2xl font-black text-stone-800">{p.clienteNome}</div>

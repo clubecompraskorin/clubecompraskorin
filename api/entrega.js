@@ -40,6 +40,24 @@ async function validarAcesso({ slug, unidadeId, pin }) {
   return { org, unidade, periodo }
 }
 
+const pedidoParaApp = (p) => ({
+  id: p.id,
+  clienteNome: p.cliente_nome,
+  clienteTel: p.cliente_tel || '',
+  unidade: p.unidade || '',
+  pagamento: p.pagamento || 'A Definir',
+  itens: p.itens || [],
+  status: p.status || 'pendente',
+  dataPedido: p.data_pedido,
+  dataEntrega: p.data_entrega || null,
+  entreguePor: p.entregue_por || null,
+  troco: p.troco != null ? Number(p.troco) : null,
+  obs: p.obs || null,
+  total: p.total != null ? Number(p.total) : null,
+})
+
+const CAMPOS_PEDIDO = 'id, periodo_id, cliente_nome, cliente_tel, unidade, pagamento, itens, status, data_pedido, data_entrega, entregue_por, troco, obs, total'
+
 async function listar(req, res) {
   const { slug, unidadeId, pin } = req.body
   const acesso = await validarAcesso({ slug, unidadeId, pin })
@@ -52,11 +70,45 @@ async function listar(req, res) {
 
   const { data: pedidos, error: pedError } = await supabaseAdmin
     .from('korin_pedidos')
-    .select('id, cliente_nome, cliente_tel, unidade, pagamento, itens, status, data_pedido, data_entrega, entregue_por, troco, obs, total')
+    .select(CAMPOS_PEDIDO)
     .eq('org_id', org.id).eq('periodo_id', periodo.id).eq('unidade', unidade.nome)
     .neq('status', 'cancelado')
     .order('data_pedido', { ascending: false })
   if (pedError) throw pedError
+
+  // Meses anteriores ainda NÃO arquivados: só os pedidos pendentes desta
+  // unidade, cada mês com a própria tabela de produtos/preços congelada.
+  // Mês arquivado nunca aparece aqui (continua só leitura).
+  const { data: periodosAbertos, error: perAbError } = await supabaseAdmin
+    .from('periodos').select('id, nome, created_at')
+    .eq('org_id', org.id).eq('status', 'aberto').neq('id', periodo.id)
+    .order('created_at', { ascending: false })
+  if (perAbError) throw perAbError
+
+  const anteriores = []
+  const idsAbertos = (periodosAbertos || []).map(p => p.id)
+  if (idsAbertos.length) {
+    const { data: pendAnt, error: pendAntError } = await supabaseAdmin
+      .from('korin_pedidos').select(CAMPOS_PEDIDO)
+      .eq('org_id', org.id).in('periodo_id', idsAbertos).eq('unidade', unidade.nome).eq('status', 'pendente')
+      .order('data_pedido', { ascending: false })
+    if (pendAntError) throw pendAntError
+    const comPendente = (periodosAbertos || []).filter(per => (pendAnt || []).some(p => p.periodo_id === per.id))
+    if (comPendente.length) {
+      const { data: prodsAnt, error: prodsAntError } = await supabaseAdmin
+        .from('periodo_produtos').select('id, cod, nome, preco, periodo_id')
+        .in('periodo_id', comPendente.map(p => p.id)).order('cod', { ascending: true })
+      if (prodsAntError) throw prodsAntError
+      for (const per of comPendente) {
+        anteriores.push({
+          id: per.id,
+          nome: per.nome,
+          produtos: (prodsAnt || []).filter(x => x.periodo_id === per.id).map(({ periodo_id, ...x }) => x),
+          pedidos: (pendAnt || []).filter(p => p.periodo_id === per.id).map(pedidoParaApp),
+        })
+      }
+    }
+  }
 
   return res.status(200).json({
     ok: true,
@@ -64,21 +116,8 @@ async function listar(req, res) {
     unidade: { id: unidade.id, nome: unidade.nome },
     periodo: { nome: periodo.nome },
     produtos: produtos || [],
-    pedidos: (pedidos || []).map(p => ({
-      id: p.id,
-      clienteNome: p.cliente_nome,
-      clienteTel: p.cliente_tel || '',
-      unidade: p.unidade || '',
-      pagamento: p.pagamento || 'A Definir',
-      itens: p.itens || [],
-      status: p.status || 'pendente',
-      dataPedido: p.data_pedido,
-      dataEntrega: p.data_entrega || null,
-      entreguePor: p.entregue_por || null,
-      troco: p.troco != null ? Number(p.troco) : null,
-      obs: p.obs || null,
-      total: p.total != null ? Number(p.total) : null,
-    })),
+    pedidos: (pedidos || []).map(pedidoParaApp),
+    anteriores,
   })
 }
 
@@ -89,16 +128,24 @@ async function confirmar(req, res) {
   }
   const acesso = await validarAcesso({ slug, unidadeId, pin })
   if (acesso.erro) return res.status(acesso.erro.status).json(acesso.erro.body)
-  const { org, unidade, periodo } = acesso
+  const { org, unidade } = acesso
 
-  // Confere que o pedido é mesmo dessa unidade/período/organização antes de
-  // alterar — o representante só pode confirmar entrega da própria unidade.
+  // Confere que o pedido é mesmo dessa unidade/organização antes de alterar —
+  // o representante só pode confirmar entrega da própria unidade. Vale para o
+  // mês corrente e para mês anterior ainda não arquivado (mesma regra do
+  // banco: periodo_editavel). Mês arquivado continua bloqueado.
   const { data: pedido, error: pedError } = await supabaseAdmin
-    .from('korin_pedidos').select('id, status, unidade, pagamento')
-    .eq('id', pedidoId).eq('org_id', org.id).eq('periodo_id', periodo.id).maybeSingle()
+    .from('korin_pedidos').select('id, status, unidade, pagamento, periodo_id')
+    .eq('id', pedidoId).eq('org_id', org.id).maybeSingle()
   if (pedError) throw pedError
   if (!pedido || pedido.unidade !== unidade.nome) {
     return res.status(404).json({ ok: false, error: 'Pedido não encontrado para essa unidade' })
+  }
+  const { data: perPedido, error: perPedError } = await supabaseAdmin
+    .from('periodos').select('status').eq('id', pedido.periodo_id).eq('org_id', org.id).maybeSingle()
+  if (perPedError) throw perPedError
+  if (perPedido?.status !== 'aberto') {
+    return res.status(403).json({ ok: false, error: 'Esse mês já foi arquivado — fale com quem organiza o grupo' })
   }
   if (pedido.status === 'cancelado') {
     return res.status(403).json({ ok: false, error: 'Pedido cancelado' })

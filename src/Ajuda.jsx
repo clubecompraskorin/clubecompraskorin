@@ -14,6 +14,10 @@ const FAQ = [
     r: 'Não. Cada mês fica guardado separadamente. Dá pra consultar qualquer período anterior na aba Fechamento, mesmo depois de arquivado.',
   },
   {
+    p: 'Abri o mês novo, mas ainda tenho pedidos do mês anterior pra entregar. E agora?',
+    r: 'Sem problema. Enquanto o mês anterior não for arquivado, dá pra entregar, receber o pagamento, editar e cancelar os pedidos dele: no painel, toque no nome do mês lá em cima, em Pedidos ou Entregas. No link de entrega da unidade, os pedidos que ficaram pendentes aparecem numa seção separada, com os preços daquele mês. Quando terminar tudo, arquive o mês em Fechamento.',
+  },
+  {
     p: 'Posso ter mais de uma unidade de retirada?',
     r: 'Sim, quantas precisar. Gerencie em Config → Unidades.',
   },

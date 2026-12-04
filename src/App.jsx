@@ -137,15 +137,26 @@ export default function App({ org, onOrgRefresh }) {
 
   const closeModal = () => { setModal(null); setEditPedido(null); setEditProduto(null); setViewPedido(null) }
 
-  // ── AÇÕES — PEDIDOS (manual e catálogo, sempre no período corrente) ────────
+  // ── AÇÕES — PEDIDOS ─────────────────────────────────────────────────────────
+  // Pedido NOVO cai sempre no período corrente. Pedido que já existe (editar,
+  // entregar, cancelar) fica no mês dele — inclusive mês anterior ainda não
+  // arquivado, aberto na navegação de períodos. Mês arquivado é só leitura
+  // (a tela esconde os botões e o banco recusa: periodo_editavel).
+  const emMesAnterior = () => periodoViz !== null
+  const periodoIdDaTela = () => (periodoViz ? periodoViz.id : periodoCorrente?.id)
+  const atualizarListaDaTela = (fn) => (periodoViz ? setPedidosViz(prev => fn(prev || [])) : setPedidos(fn))
+
   const savePedidoForm = async (p) => {
     if (!periodoCorrente) return
+    if (!p.id && emMesAnterior()) { toast('Pedido novo só no mês atual'); return }
     const payload = p.id
       ? p
       : { ...p, status: 'pendente', dataPedido: new Date().toISOString(), origem: p.origem || 'whatsapp', unidade: p.unidade || unidadePadrao }
-    const r = await salvarPedido(orgId, periodoCorrente.id, payload)
+    const periodoAlvo = p.id ? (p.periodoId || periodoIdDaTela()) : periodoCorrente.id
+    const r = await salvarPedido(orgId, periodoAlvo, payload)
     if (!r.ok) { toast('Erro ao salvar: ' + r.error); return }
-    setPedidos(prev => p.id ? prev.map(x => x.id === p.id ? r.pedido : x) : [...prev, r.pedido])
+    if (p.id) atualizarListaDaTela(prev => prev.map(x => x.id === p.id ? r.pedido : x))
+    else setPedidos(prev => [...prev, r.pedido])
     closeModal()
   }
 
@@ -157,18 +168,18 @@ export default function App({ org, onOrgRefresh }) {
     if (!await confirmar(ehCatalogo ? 'Cancelar este pedido?' : 'Remover este pedido?')) return
     const r = ehCatalogo ? await cancelarPedido(pedido.id) : await removerPedido(pedido.id)
     if (!r.ok) { toast('Erro ao remover: ' + r.error); return }
-    setPedidos(prev => prev.filter(x => x.id !== pedido.id))
+    atualizarListaDaTela(prev => prev.filter(x => x.id !== pedido.id))
   }
 
   // Finaliza entrega com itens ajustados + pagamento. Pedido manual e pedido
   // do catálogo usam a mesma tela de ajuste e a mesma tabela — sem distinção
   // de formato pra fazer aqui.
   const finalizarEntrega = async (id, itensAjustados, pagamento, troco, obs) => {
-    const pedido = pedidos.find(x => x.id === id)
+    const pedido = (periodoViz ? (pedidosViz || []) : pedidos).find(x => x.id === id)
     if (!pedido || !periodoCorrente) return
     const atualizado = { ...pedido, status: 'entregue', dataEntrega: new Date().toISOString(), itens: itensAjustados, pagamento, troco, obs, entreguePor: org?.responsavelNome || null }
-    const r = await salvarPedido(orgId, periodoCorrente.id, atualizado)
-    if (r.ok) setPedidos(prev => prev.map(x => x.id === id ? r.pedido : x))
+    const r = await salvarPedido(orgId, pedido.periodoId || periodoIdDaTela(), atualizado)
+    if (r.ok) atualizarListaDaTela(prev => prev.map(x => x.id === id ? r.pedido : x))
     else toast('Erro ao atualizar: ' + r.error)
   }
 
@@ -178,7 +189,7 @@ export default function App({ org, onOrgRefresh }) {
     if (!await confirmar(`Voltar o pedido de ${pedido.clienteNome} para "pendente"? Ele volta para a lista de entregas.`)) return
     const r = await reabrirPedido(pedido.id)
     if (!r.ok) { toast('Erro: ' + r.error); return }
-    setPedidos(prev => prev.map(x => x.id === pedido.id ? r.pedido : x))
+    atualizarListaDaTela(prev => prev.map(x => x.id === pedido.id ? r.pedido : x))
     closeModal()
     toast('Pedido voltou para entrega')
   }
@@ -237,6 +248,9 @@ export default function App({ org, onOrgRefresh }) {
 
   // ── PERÍODO ATIVO (corrente ou histórico em visualização) ───────────────────
   const isHistorico    = periodoViz !== null
+  // Mês anterior ainda aberto (não arquivado): dá pra entregar, registrar
+  // pagamento, editar e cancelar. Arquivado: só leitura.
+  const somenteLeitura = isHistorico && periodoViz?.status !== 'aberto'
   const pedidosAtivos  = (isHistorico ? (pedidosViz || []) : pedidos).map(p => ({ ...p, origem: p.origem || 'whatsapp', unidade: p.unidade || unidadePadrao }))
   const produtosAtivos = isHistorico ? (produtosViz || produtos) : produtos
   const periodoObjAtivo = isHistorico ? periodoViz : periodoCorrente
@@ -323,8 +337,8 @@ export default function App({ org, onOrgRefresh }) {
           </div>
         )}
         {tab === 'pedidos' && isDedicanteUnidade && <MeusLinksCard org={org} />}
-        {tab === 'pedidos'    && <PedidosScreen   pedidos={pedidosAtivos}  produtos={produtosAtivos} isHistorico={isHistorico} periodoNav={periodoNav} onAdd={() => { setEditPedido(null); setModal('pedido') }} onColar={() => setModal('colar')} onEdit={p => { setEditPedido(p); setModal('pedido') }} onDelete={deletePedidoCombinado} onView={p => { setViewPedido(p); setModal('detalhe') }} onIniciarEntrega={handleIniciarEntrega} onIniciarPdv={() => setModoPdv(true)} onPrintTodos={() => printTodos(pedidosAtivos.filter(p => filtroImpressao === 'Todas' || (p.unidade || unidadePadrao) === filtroImpressao), produtosAtivos, periodoAtivo)} unidades={nomesUnidades} filtroImpressao={filtroImpressao} setFiltroImpressao={setFiltroImpressao} />}
-        {tab === 'entregas'   && <EntregasScreen  pedidos={pedidosAtivos}  produtos={produtosAtivos} isHistorico={isHistorico} periodoNav={periodoNav} onFinalizar={finalizarEntrega} onView={p => { setViewPedido(p); setModal('detalhe') }} onIniciarEntrega={handleIniciarEntrega} unidades={nomesUnidades} />}
+        {tab === 'pedidos'    && <PedidosScreen   pedidos={pedidosAtivos}  produtos={produtosAtivos} isHistorico={isHistorico} somenteLeitura={somenteLeitura} periodoAnteriorNome={isHistorico ? periodoViz?.nome : null} periodoNav={periodoNav} onAdd={() => { setEditPedido(null); setModal('pedido') }} onColar={() => setModal('colar')} onEdit={p => { setEditPedido(p); setModal('pedido') }} onDelete={deletePedidoCombinado} onView={p => { setViewPedido(p); setModal('detalhe') }} onIniciarEntrega={handleIniciarEntrega} onIniciarPdv={() => setModoPdv(true)} onPrintTodos={() => printTodos(pedidosAtivos.filter(p => filtroImpressao === 'Todas' || (p.unidade || unidadePadrao) === filtroImpressao), produtosAtivos, periodoAtivo)} unidades={nomesUnidades} filtroImpressao={filtroImpressao} setFiltroImpressao={setFiltroImpressao} />}
+        {tab === 'entregas'   && <EntregasScreen  pedidos={pedidosAtivos}  produtos={produtosAtivos} isHistorico={isHistorico} somenteLeitura={somenteLeitura} periodoAnteriorNome={isHistorico ? periodoViz?.nome : null} periodoNav={periodoNav} onFinalizar={finalizarEntrega} onView={p => { setViewPedido(p); setModal('detalhe') }} onIniciarEntrega={handleIniciarEntrega} unidades={nomesUnidades} />}
         {tab === 'produtos' && !isDedicanteUnidade && <ProdutosScreen  produtos={produtos} pedidos={pedidos} sobraAnterior={sobraAnterior} comprasConfirmadas={comprasConfirmadas} unidades={nomesUnidades} onAdd={() => { setEditProduto(null); setModal('produto') }} onEdit={p => { setEditProduto(p); setModal('produto') }} onDelete={deleteProduto} />}
         {tab === 'fechamento' && <FechamentoScreen pedidos={pedidosAtivos} produtos={produtosAtivos} periodo={periodoAtivo} periodoNav={periodoNav} unidades={nomesUnidades} onPrintTodos={() => printTodos(pedidosAtivos.filter(p => filtroImpressao === 'Todas' || (p.unidade || unidadePadrao) === filtroImpressao), produtosAtivos, periodoAtivo)} filtroImpressao={filtroImpressao} setFiltroImpressao={setFiltroImpressao} periodoObj={periodoObjAtivo} isCorrente={!isHistorico} onArquivar={handleArquivar} onDesarquivar={handleDesarquivar} orgId={orgId} periodoAtualId={periodoObjAtivo?.id} onRecarregar={recarregarTudo} isDedicanteUnidade={isDedicanteUnidade} />}
         {tab === 'web' && !isDedicanteUnidade && <WebScreen produtos={produtos} periodo={periodoCorrente} org={org} onUnidadesChange={setUnidades} onRecarregar={recarregarTudo} abrirEm={webAbrirEm} onAbrirEmConsumido={() => setWebAbrirEm(null)} onOrgRefresh={onOrgRefresh} />}
@@ -358,8 +372,8 @@ export default function App({ org, onOrgRefresh }) {
       </footer>
 
       {/* MODALS */}
-      {modal === 'pedido'   && <ModalPedido   pedido={editPedido}   produtos={produtos} unidades={unidadesVisiveis} orgId={orgId} formas={formasDaOrg(org?.formasPagamento)} onSave={savePedidoForm}   onClose={closeModal} />}
-      {modal === 'detalhe'  && viewPedido && <ModalDetalhe  pedido={viewPedido}  produtos={produtos} periodo={periodoAtivo} onReabrir={!isDedicanteUnidade && !isHistorico && viewPedido.status === 'entregue' ? () => voltarParaEntrega(viewPedido) : null} onClose={closeModal} onPrint={() => printPedido(viewPedido, produtos, periodoAtivo)} />}
+      {modal === 'pedido'   && <ModalPedido   pedido={editPedido}   produtos={produtosAtivos} unidades={unidadesVisiveis} orgId={orgId} formas={formasDaOrg(org?.formasPagamento)} onSave={savePedidoForm}   onClose={closeModal} />}
+      {modal === 'detalhe'  && viewPedido && <ModalDetalhe  pedido={viewPedido}  produtos={produtosAtivos} periodo={periodoAtivo} onReabrir={!isDedicanteUnidade && !somenteLeitura && viewPedido.status === 'entregue' ? () => voltarParaEntrega(viewPedido) : null} onClose={closeModal} onPrint={() => printPedido(viewPedido, produtosAtivos, periodoAtivo)} />}
       {modal === 'produto'  && !isDedicanteUnidade && <ModalProduto  produto={editProduto}               onSave={saveProduto}  onClose={closeModal} />}
       {modal === 'colar'    && <ModalColarPedido produtos={produtos} unidades={unidadesVisiveis} orgId={orgId} formas={formasDaOrg(org?.formasPagamento)} onSave={savePedidoForm} onClose={closeModal} />}
 
@@ -368,7 +382,7 @@ export default function App({ org, onOrgRefresh }) {
         <div className="fixed inset-0 z-50 bg-stone-100 overflow-y-auto pb-4">
           <ModoEntrega
             pedido={modoEntrega}
-            produtos={produtos}
+            produtos={produtosAtivos}
             formas={formasDaOrg(org?.formasPagamento)}
             onCancelar={() => setModoEntrega(null)}
             onFinalizar={(itens, pagamento, troco, obs) => {
@@ -415,7 +429,7 @@ function PeriodoNav({ periodoCorrente, periodoViz, periodosLista, onChange, load
 // ═══════════════════════════════════════════════════════════════════════════════
 // SCREEN: PEDIDOS
 // ═══════════════════════════════════════════════════════════════════════════════
-function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, onView, onIniciarEntrega, onIniciarPdv, onPrintTodos, isHistorico, periodoNav, unidades = [], filtroImpressao, setFiltroImpressao }) {
+function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, onView, onIniciarEntrega, onIniciarPdv, onPrintTodos, isHistorico, somenteLeitura, periodoAnteriorNome, periodoNav, unidades = [], filtroImpressao, setFiltroImpressao }) {
   const [busca, setBusca]   = useState('')
   const [filtro, setFiltro] = useState('todos')
   const [somenteCatalogo, setSomenteCatalogo] = useState(false)
@@ -432,9 +446,15 @@ function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, on
   return (
     <div className="px-4 py-4 space-y-3">
       {periodoNav}
-      {isHistorico && (
+      {somenteLeitura && (
         <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-2.5 text-center">
-          <div className="text-sm font-bold text-amber-700">👁️ Histórico — somente leitura</div>
+          <div className="text-sm font-bold text-amber-700">👁️ Mês arquivado — somente leitura</div>
+        </div>
+      )}
+      {isHistorico && !somenteLeitura && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 text-center">
+          <div className="text-sm font-bold text-amber-700">📅 Você está em {periodoAnteriorNome}</div>
+          <div className="text-xs text-amber-700/80 mt-0.5">Dá pra entregar, receber pagamento, editar e cancelar pedidos deste mês. Pedido novo só no mês atual.</div>
         </div>
       )}
       {!isHistorico && onIniciarPdv && (
@@ -506,7 +526,7 @@ function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, on
                   {pedido.origem === 'catalogo' ? '🌐' : '📋'}
                 </span>
               </button>
-              {!isHistorico && (
+              {!somenteLeitura && (
                 <div className="grid grid-cols-3 border-t border-stone-100">
                   {pedido._isWeb ? (
                     <>
@@ -554,7 +574,7 @@ function PedidosScreen({ pedidos, produtos, onAdd, onColar, onEdit, onDelete, on
 // ═══════════════════════════════════════════════════════════════════════════════
 // SCREEN: ENTREGAS
 // ═══════════════════════════════════════════════════════════════════════════════
-function EntregasScreen({ pedidos, produtos, onFinalizar, onView, onIniciarEntrega, isHistorico, periodoNav, unidades = [] }) {
+function EntregasScreen({ pedidos, produtos, onFinalizar, onView, onIniciarEntrega, isHistorico, somenteLeitura, periodoAnteriorNome, periodoNav, unidades = [] }) {
   const [filtroUnidade, setFiltroUnidade] = useState('Todas')
 
   const base      = pedidos.filter(p => filtroUnidade === 'Todas' || (p.unidade || 'Não informada') === filtroUnidade)
@@ -564,9 +584,15 @@ function EntregasScreen({ pedidos, produtos, onFinalizar, onView, onIniciarEntre
   return (
     <div className="px-4 py-4">
       {periodoNav}
-      {isHistorico && (
+      {somenteLeitura && (
         <div className="bg-amber-50 border border-amber-100 rounded-2xl px-4 py-2.5 text-center mb-3">
-          <div className="text-sm font-bold text-amber-700">👁️ Histórico — somente leitura</div>
+          <div className="text-sm font-bold text-amber-700">👁️ Mês arquivado — somente leitura</div>
+        </div>
+      )}
+      {isHistorico && !somenteLeitura && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-2.5 text-center mb-3">
+          <div className="text-sm font-bold text-amber-700">📅 Você está em {periodoAnteriorNome}</div>
+          <div className="text-xs text-amber-700/80 mt-0.5">Toque num pedido pendente pra entregar e registrar o pagamento.</div>
         </div>
       )}
       {pedidos.length === 0 && <EmptyState icon="🚚" text="Nenhum pedido cadastrado ainda" />}
@@ -584,7 +610,7 @@ function EntregasScreen({ pedidos, produtos, onFinalizar, onView, onIniciarEntre
         <SectionLabel icon="⏰" text={`Pendentes · ${pendentes.length}`} color="amber" />
         {pendentes.map(p => (
           <div key={p.id} className="bg-white rounded-2xl border border-stone-200 shadow-sm mb-3 overflow-hidden">
-            <button className="w-full text-left p-4" onClick={() => !isHistorico && onIniciarEntrega(p)}>
+            <button className="w-full text-left p-4" onClick={() => !somenteLeitura && onIniciarEntrega(p)}>
               <div className="flex justify-between items-center">
                 <div>
                   <div className="text-2xl font-black text-stone-800">{p.clienteNome}</div>

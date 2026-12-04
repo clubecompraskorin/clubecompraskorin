@@ -32,6 +32,7 @@ const cache = {
 // ── MAPEAMENTO DB ↔ APP ───────────────────────────────────────────────────────
 const fromDb = (row) => ({
   id: row.id,
+  periodoId: row.periodo_id || null,
   clienteNome: row.cliente_nome,
   clienteTel: row.cliente_tel || '',
   unidade: row.unidade || '',
@@ -51,7 +52,9 @@ const fromDb = (row) => ({
 const toDb = (orgId, periodoId, p) => ({
   ...(p.id ? { id: p.id } : {}),
   org_id: orgId,
-  periodo_id: periodoId,
+  // Pedido que já existe fica SEMPRE no mês em que foi feito — editar ou
+  // entregar um pedido de mês anterior nunca pode movê-lo pro mês atual.
+  periodo_id: (p.id && p.periodoId) ? p.periodoId : periodoId,
   cliente_nome: p.clienteNome,
   cliente_tel: p.clienteTel || null,
   unidade: p.unidade || null,
