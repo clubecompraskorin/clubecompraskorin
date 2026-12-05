@@ -2003,6 +2003,27 @@ Melhoria global (todos os clientes):
 
 ---
 
+## Webhook Asaas penalizado / fila pausando (04/12/2026) — causa encontrada, corrigido no código
+
+- **Causa (doc oficial Asaas, "Penalização de filas"):** webhook com **versão da API anterior à 3**
+  só conta a entrega como sucesso se, além do HTTP 200, **o corpo da resposta contiver `SUCCESS`**.
+  O servidor respondia `{ ok: true }` — o Asaas tratava cada aviso como falha, reenviava (por isso
+  os pagamentos chegavam mesmo assim, o handler é idempotente) e, após 15 falhas seguidas,
+  **pausava a fila**. Enquanto pausada, eventos não chegam e a conferência diária recupera
+  (alertas de 10/11 e 02/12).
+- **Correção:** toda resposta 200 do webhook agora leva `status: 'SUCCESS'` (vale em v2 e v3).
+  Token: aceita se o cabeçalho `asaas-access-token` **ou** o `?token=` da URL bater (na v3 o Asaas
+  manda o cabeçalho com o token do painel; antes o cabeçalho tinha prioridade e um valor diferente
+  derrubaria a URL correta com 401).
+- **Falso alerta no /gestor:** a mesma conta Asaas tem o webhook `bancapro-saas` (outro projeto,
+  desativado). A conferência diária olhava todos os webhooks da conta; agora só os que apontam pra
+  `asaas-webhook`.
+- **Ação no painel do Asaas (Junior):** trocar Versão da API para **v3**, manter **Sequencial**,
+  religar "Fila de sincronização ativada", Salvar e "Remover penalização"; marcar os 2 alertas
+  antigos do /gestor como resolvidos. Validação: harness com mocks (8 cenários) + `node --check`.
+
+---
+
 ## Pendente / próximos passos
 
 1. ✅ **Comparativo do Dashboard — confirmado pelo Junior em teste real, tudo certo.**

@@ -314,8 +314,13 @@ async function receberWebhook(req, res) {
   let tokenUrl = req.query?.token
   if (!tokenUrl) { try { tokenUrl = new URL(req.url, 'http://x').searchParams.get('token') } catch {} }
   const tokenHeader = String(req.headers['asaas-access-token'] || '').trim()
-  const tokenRecebido = tokenHeader || String(tokenUrl || '').trim()
-  if (!tokenEsperado || tokenRecebido !== tokenEsperado) {
+  const tokenNaUrl = String(tokenUrl || '').trim()
+  const tokenRecebido = tokenHeader || tokenNaUrl
+  // Aceita se QUALQUER um dos dois bater: na API v3 o Asaas passa a mandar o
+  // cabeçalho com o token cadastrado no painel, que pode não ser igual ao da
+  // URL — sem isso, um cabeçalho diferente derrubaria um token de URL correto.
+  const autorizado = Boolean(tokenEsperado) && (tokenHeader === tokenEsperado || tokenNaUrl === tokenEsperado)
+  if (!autorizado) {
     // Só o motivo e os tamanhos vão pro log — nunca o valor dos tokens.
     const motivo = !tokenEsperado ? 'token_nao_configurado_no_servidor' : !tokenRecebido ? 'token_ausente_no_header_e_na_url' : 'token_diferente'
     console.error(`asaas-webhook 401: motivo=${motivo} tamanho_esperado=${tokenEsperado.length} tamanho_recebido=${tokenRecebido.length}`)
@@ -343,7 +348,7 @@ async function receberWebhook(req, res) {
     // Só nomes de campos e o Content-Type (nunca valores) — pra descobrir o formato real do corpo.
     const chaves = corpo && typeof corpo === 'object' ? Object.keys(corpo).slice(0, 8).map(k => k.slice(0, 40)).join('|') : '-'
     console.log(`asaas-webhook ignorado: motivo=${motivo} evento=${event} cobranca=${pagamentoDoEvento?.id} content_type=${req.headers['content-type']} chaves=${chaves} ${extra}`.trim())
-    return res.status(200).json({ ok: true, ignorado: true })
+    return res.status(200).json({ ok: true, ignorado: true, status: 'SUCCESS' })
   }
   if (!EVENTOS_DE_COBRANCA.has(event) || !pagamentoDoEvento?.id) {
     // Evento que não tratamos (ex: notas fiscais, boletos de terceiros) — só confirma o recebimento.
@@ -357,14 +362,17 @@ async function receberWebhook(req, res) {
     const r = await registrarCobranca(payment)
     if (r.ignorado) return ignorar(r.ignorado, r.extra || '')
 
-    return res.status(200).json({ ok: true })
+    // "SUCCESS" no corpo: webhook com versão da API anterior à 3 só conta a
+    // entrega como bem-sucedida se a resposta tiver essa palavra — sem ela,
+    // cada aviso vira "falha", o Asaas penaliza e pausa a fila após 15.
+    return res.status(200).json({ ok: true, status: 'SUCCESS' })
   } catch (e) {
     // Cobrança que o Asaas não conhece mais (apagada, ex: assinatura cancelada) não
     // adianta reenviar: responder 500 faz o Asaas insistir e PAUSAR a fila de
     // envio, e aí param de chegar os pagamentos de todo mundo. Confirma com 200.
     if (e.status === 404) {
       console.log(`asaas-webhook ignorado: motivo=cobranca_inexistente_no_asaas evento=${event} cobranca=${pagamentoDoEvento?.id}`)
-      return res.status(200).json({ ok: true, ignorado: true })
+      return res.status(200).json({ ok: true, ignorado: true, status: 'SUCCESS' })
     }
     console.error('asaas-webhook falhou:', e.message)
     // 500 (não 200) de propósito — erro nosso é transitório (ex: banco fora do
@@ -508,7 +516,9 @@ async function conferirCobrancas(req, res) {
     // Estado da fila de webhooks no próprio Asaas (se a conta permitir consultar).
     try {
       const w = await asaasFetch('/webhooks')
-      const lista = w?.data || []
+      // A mesma conta Asaas tem webhook de outro sistema (ex: bancapro-saas):
+      // só olha os que apontam pra este (asaas-webhook / mode=webhook).
+      const lista = (w?.data || []).filter(x => /asaas-webhook|mode=webhook/.test(String(x.url || '')))
       const paradas = lista.filter(x => x.interrupted || x.enabled === false)
       resumo.filaPausada = paradas.length > 0
       if (paradas.length > 0) {
